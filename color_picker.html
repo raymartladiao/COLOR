@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Color Picker — Choose a Color</title>
+  <style>
+    :root{
+      --bg: #ffffff;
+      --fg: #000000;
+      --accent: #1e88e5;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial;
+      background:var(--bg);
+      color:var(--fg);
+      transition:background .35s ease, color .2s ease;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:2rem;
+    }
+    .card{
+      width:100%;
+      max-width:900px;
+      background:rgba(255,255,255,0.85);
+      border-radius:12px;
+      box-shadow:0 8px 30px rgba(0,0,0,0.12);
+      padding:1.25rem;
+      backdrop-filter: blur(6px);
+    }
+    h1{margin:0 0 .5rem; font-size:1.25rem}
+    p.lead{margin:0 0 1rem; color:rgba(0,0,0,0.6)}
+
+    /* color palette */
+    .palette{
+      display:flex;
+      flex-wrap:wrap;
+      gap:.6rem;
+      margin-bottom:1rem;
+    }
+    .swatch{
+      width:56px; height:56px; border-radius:8px; cursor:pointer;
+      display:flex;align-items:center;justify-content:center;position:relative;
+      border:2px solid rgba(0,0,0,0.06);
+      transition:transform .12s ease, box-shadow .12s ease;
+    }
+    .swatch:active{transform:scale(.97)}
+    .swatch.selected{outline:4px solid rgba(0,0,0,0.08); box-shadow:0 6px 18px rgba(0,0,0,0.12)}
+    .swatch span{font-size:11px; font-weight:600; text-shadow:0 1px 0 rgba(255,255,255,0.2)}
+
+    /* controls */
+    .controls{display:flex;gap:.75rem;align-items:center;flex-wrap:wrap}
+    select, button{padding:.5rem .75rem;border-radius:8px;border:1px solid rgba(0,0,0,0.08);background:white;cursor:pointer}
+    .preview{
+      margin-top:1rem;padding:1rem;border-radius:8px;border:1px dashed rgba(0,0,0,0.08);
+      display:flex;align-items:center;justify-content:space-between;gap:1rem;
+    }
+    .preview .info{font-size:.95rem}
+    .muted{color:rgba(0,0,0,0.55);font-size:.9rem}
+
+    /* make the card adapt when background is dark */
+    .dark-card{background:rgba(0,0,0,0.5); color:var(--fg)}
+
+    @media (max-width:560px){
+      .swatch{width:48px;height:48px}
+      .card{padding:1rem}
+    }
+  </style>
+</head>
+<body>
+  <div class="card" id="app">
+    <h1>Color Picker</h1>
+    <p class="lead">Choose a color below to change the page background. Options include red, blue, yellow, white, black, pink, purple, green, brown, light blue, sky blue, and magenta.</p>
+
+    <div class="palette" id="palette" aria-label="Color palette">
+      <!-- swatches injected by JS -->
+    </div>
+
+    <div class="controls">
+      <label for="colorSelect" class="muted">Or select from dropdown:</label>
+      <select id="colorSelect" aria-label="Select a color"></select>
+
+      <button id="resetBtn" type="button">Reset</button>
+      <button id="randomBtn" type="button">Random</button>
+
+      <label class="muted" style="margin-left:auto">Text contrast:</label>
+      <select id="contrastSelect" aria-label="Text contrast">
+        <option value="auto">Auto (recommended)</option>
+        <option value="light">Light text</option>
+        <option value="dark">Dark text</option>
+      </select>
+    </div>
+
+    <div class="preview" id="preview">
+      <div class="info">
+        <div><strong>Current color:</strong> <span id="currentName">White</span></div>
+        <div class="muted">Hex: <span id="currentHex">#ffffff</span></div>
+      </div>
+      <div class="muted">Tip: click a swatch to apply.</div>
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      const colors = [
+        {name:'Red', hex:'#e53935'},
+        {name:'Blue', hex:'#1e88e5'},
+        {name:'Yellow', hex:'#fdd835'},
+        {name:'White', hex:'#ffffff'},
+        {name:'Black', hex:'#000000'},
+        {name:'Pink', hex:'#ff4081'},
+        {name:'Purple', hex:'#8e24aa'},
+        {name:'Green', hex:'#43a047'},
+        {name:'Brown', hex:'#6d4c41'},
+        {name:'Light Blue', hex:'#81d4fa'},
+        {name:'Sky Blue', hex:'#03a9f4'},
+        {name:'Magenta', hex:'#ff00ff'}
+      ];
+
+      const palette = document.getElementById('palette');
+      const select = document.getElementById('colorSelect');
+      const contrastSelect = document.getElementById('contrastSelect');
+      const currentName = document.getElementById('currentName');
+      const currentHex = document.getElementById('currentHex');
+      const resetBtn = document.getElementById('resetBtn');
+      const randomBtn = document.getElementById('randomBtn');
+      const appCard = document.getElementById('app');
+
+      // helpers
+      function luminance(hex){
+        const c = hex.replace('#','');
+        const r = parseInt(c.substring(0,2),16)/255;
+        const g = parseInt(c.substring(2,4),16)/255;
+        const b = parseInt(c.substring(4,6),16)/255;
+        const a = [r,g,b].map(v => v <= 0.03928 ? v/12.92 : Math.pow(((v+0.055)/1.055),2.4));
+        return 0.2126*a[0] + 0.7152*a[1] + 0.0722*a[2];
+      }
+
+      function pickTextColor(hex, forced){
+        if(forced === 'light') return '#ffffff';
+        if(forced === 'dark') return '#000000';
+        return luminance(hex) < 0.5 ? '#ffffff' : '#000000';
+      }
+
+      function applyColor(obj, updateSelect = true){
+        const hex = obj.hex.toLowerCase();
+        document.documentElement.style.setProperty('--bg', hex);
+        const forced = contrastSelect.value;
+        const text = pickTextColor(hex, forced);
+        document.documentElement.style.setProperty('--fg', text);
+
+        currentName.textContent = obj.name;
+        currentHex.textContent = hex;
+
+        // mark selected
+        document.querySelectorAll('.swatch').forEach(s => s.classList.remove('selected'));
+        const el = document.querySelector(`.swatch[data-hex="${hex}"]`);
+        if(el) el.classList.add('selected');
+
+        if(updateSelect) select.value = hex;
+
+        // adjust card style for very dark backgrounds
+        if(luminance(hex) < 0.08){
+          appCard.classList.add('dark-card');
+        } else {
+          appCard.classList.remove('dark-card');
+        }
+      }
+
+      // build palette and dropdown
+      colors.forEach(c => {
+        const b = document.createElement('button');
+        b.className = 'swatch';
+        b.type = 'button';
+        b.setAttribute('aria-label', c.name + ' color');
+        b.dataset.hex = c.hex.toLowerCase();
+        b.title = c.name + ' — ' + c.hex;
+        b.style.background = c.hex;
+        b.addEventListener('click', () => applyColor(c));
+        palette.appendChild(b);
+
+        const o = document.createElement('option');
+        o.value = c.hex.toLowerCase();
+        o.textContent = c.name;
+        select.appendChild(o);
+      });
+
+      select.addEventListener('change', ()=>{
+        const hex = select.value;
+        const found = colors.find(x => x.hex.toLowerCase() === hex);
+        if(found) applyColor(found, false);
+      });
+
+      contrastSelect.addEventListener('change', ()=>{
+        const hex = currentHex.textContent || '#ffffff';
+        const found = colors.find(x => x.hex.toLowerCase() === hex.toLowerCase());
+        if(found) applyColor(found, false);
+      });
+
+      resetBtn.addEventListener('click', ()=>{
+        applyColor({name:'White', hex:'#ffffff'});
+        select.value = '#ffffff';
+      });
+
+      randomBtn.addEventListener('click', ()=>{
+        const r = colors[Math.floor(Math.random()*colors.length)];
+        applyColor(r);
+      });
+
+      // initialize
+      applyColor({name:'White', hex:'#ffffff'});
+      select.value = '#ffffff';
+    })();
+  </script>
+</body>
+</html>
